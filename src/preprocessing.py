@@ -60,18 +60,41 @@ DATASETS = {
 # --------------------------------------------------
 
 def prepare_dataset(dataset_name, sample_size=5000):
+    if dataset_name not in DATASETS:
+        valid_names = ", ".join(sorted(DATASETS))
+        raise ValueError(
+            f"Unknown dataset '{dataset_name}'. Valid datasets: {valid_names}"
+        )
+
+    if not isinstance(sample_size, int) or sample_size <= 0:
+        raise ValueError("sample_size must be a positive integer")
 
     config = DATASETS[dataset_name]
 
     # Load dataset
-    df = pd.read_csv(DATA_DIR / config["file"])
+    data_path = DATA_DIR / config["file"]
+    if not data_path.is_file():
+        raise FileNotFoundError(
+            f"Dataset file not found: {data_path}"
+        )
+
+    df = pd.read_csv(data_path)
 
     target = config["target"]
     features = config["features"]
 
+    required_columns = set(features + [target])
+    missing_columns = sorted(required_columns.difference(df.columns))
+    if missing_columns:
+        raise KeyError(
+            f"{config['file']} is missing required columns: "
+            f"{', '.join(missing_columns)}"
+        )
+
     # Remove rows with missing or invalid target values
     df = df.dropna(subset=[target])
     df = df[df[target] > 0]
+    df = df.drop_duplicates()
 
     # Sample large datasets
     if len(df) > sample_size:
@@ -141,9 +164,14 @@ def prepare_dataset(dataset_name, sample_size=5000):
 
 if __name__ == "__main__":
 
-    for name in DATASETS:
+    for name, config in DATASETS.items():
 
         print(f"\nTesting dataset: {name}")
+
+        data_path = DATA_DIR / config["file"]
+        if not data_path.is_file():
+            print(f"Skipped: dataset file not found at {data_path}")
+            continue
 
         X_train, X_test, y_train, y_test = prepare_dataset(name)
 
