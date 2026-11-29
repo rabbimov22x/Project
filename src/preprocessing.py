@@ -46,20 +46,27 @@ DATASETS = {
 }
 
 
-def load_dataset(dataset_name):
+def load_dataset(dataset_name, max_records=5000):
     if dataset_name not in DATASETS:
         raise ValueError(f"Unknown dataset '{dataset_name}'")
     config = DATASETS[dataset_name]
     path = DATA_DIR / config["file"]
     if not path.is_file():
         raise FileNotFoundError(f"Dataset file not found: {path}")
-    frame = pd.read_csv(path)
-    required = set(config["features"] + [config["target"]])
-    missing = sorted(required.difference(frame.columns))
+    required = set(config["features"] + [config["target"]]
+                   + config.get("group_columns", []))
+    columns = pd.read_csv(path, nrows=0).columns
+    missing = sorted(required.difference(columns))
     if missing:
         raise KeyError(f"{config['file']} is missing columns: {', '.join(missing)}")
+    frame = pd.read_csv(path, usecols=lambda column: column in required)
     frame = frame.dropna(subset=[config["target"]])
-    frame = frame.loc[frame[config["target"]] > 0].drop_duplicates().reset_index(drop=True)
+    frame = frame.loc[frame[config["target"]] > 0]
+    usable_source_rows = len(frame)
+    if max_records is not None and len(frame) > max_records:
+        frame = frame.sample(n=max_records, random_state=4330)
+    frame = frame.drop_duplicates().reset_index(drop=True)
+    frame.attrs["usable_source_rows"] = usable_source_rows
     return frame
 
 
