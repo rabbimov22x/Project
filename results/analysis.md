@@ -1,88 +1,183 @@
-# First end-to-end housing analysis
+# Results and analysis
 
-## Introduction
+## Overview
 
-Kernel ridge regression (KRR) tests whether a similarity-based nonlinear model
-can predict house prices more accurately than linear baselines. This first run
-takes the smallest dataset from Kaggle download through held-out prediction.
-The public project repository is [HousingPricePrediction](https://github.com/smaharjan-dev/HousingPricePrediction).
+The experiments compare ordinary least squares (OLS), ridge regression,
+linear-kernel KRR, and RBF KRR. Each dataset has its own fixed test rows and
+nested training samples. All metrics are reported in that dataset's target
+units; the datasets describe different markets and observation types, so their
+error magnitudes should not be compared across datasets.
 
-## Data and target
+The experiment sample is capped at 5,000 records for computational control.
+The housing file has 545 usable records, so all of them are used. Training
+sizes are 100, 250, and 436 for Housing, and 100, 250, 500, and 1,000 for the
+other two datasets. At every size, models use the same held-out rows.
 
-The Housing Prices dataset has 545 usable rows after removing rows with missing
-or nonpositive targets and duplicate records. It describes individual homes
-using area, room counts, amenities, and furnishing status. The target is the
-`price` field in raw source units. The source CSV does not identify a currency,
-so no currency conversion or currency label is assumed. Download source:
-[Yasser H.'s Kaggle dataset](https://www.kaggle.com/datasets/yasserh/housing-prices-dataset).
+## Data and split design
 
-We used a fixed random 80/20 split (seed 4330), yielding 436 training rows and
-109 test rows. Each fit uses a nested prefix of one seeded permutation of those
-436 training rows: 100, 250, then 436. The same 109 test homes are used at each
-size. This dataset has no address or regional identifier, so the split tests
-new homes from the same dataset, not transfer to a new geographic region.
+| Dataset | Source and target | Usable source rows | Experiment sample | Fixed test rows | Split design |
+| --- | --- | ---: | ---: | ---: | --- |
+| Housing Prices | [Kaggle: Yasser H.](https://www.kaggle.com/datasets/yasserh/housing-prices-dataset); individual home `price`, raw source units (currency unspecified) | 545 | 545 | 109 | Seeded random 80/20 split |
+| California Housing | [Kaggle: California Housing Prices](https://www.kaggle.com/datasets/camnugent/california-housing-prices); census-block `median_house_value`, USD | 20,640 | 5,000 | 2,799 | Southern region (latitude < 35.5) held out; none of its sampled rows enter training |
+| USA Real Estate | [Kaggle: USA Real Estate](https://www.kaggle.com/datasets/ahmedshahriarsakib/usa-real-estate-dataset); listing `price`, USD | 2,224,561 | 5,000 | 1,000 | GroupShuffleSplit by source street ID, city, state, and ZIP; repeat home keys stay together |
 
-## Preprocessing and model selection
+The USA source's `status` includes later states such as `sold`, so it is not a
+valid feature when setting a new listing price. Its `prev_sold_date` may be
+known, but source documentation does not establish that it is available at the
+prediction time; both columns are excluded. The numeric `street` field is
+treated as a source home identifier and combined with city, state, and ZIP for
+grouping.
 
-Numeric missing values are imputed with the training-fold median and scaled.
-Categorical missing values use the training-fold mode and are one-hot encoded.
-After encoding, every predictor column, including each one-hot column, is
-centered by its training-fold mean. KRR centers prices by the training-fold
-mean and adds that mean back to predictions. Each validation fold fits its own
-preprocessing. The held-out test set is not used to choose settings.
+## Preprocessing, tuning, and timing
 
-The RBF parameters were selected together on the same five shuffled folds:
+Numeric missing values are filled with training-fold medians and standardized.
+Categorical missing values use training-fold modes and one-hot encoding. A
+final training-fold centering step centers every transformed predictor,
+including one-hot columns. KRR centers prices by the training-fold mean and
+adds that mean back to predictions. Ridge CV estimates a fold-specific
+intercept, equivalent to centering that fold's prices. The held-out test set
+does not influence preprocessing or model selection.
 
-- `lambda`: `[0.0001, 0.001, 0.01, 0.1, 1.0]`
-- `gamma`: `[0.001, 0.01, 0.1, 1.0]`
-- Selection metric: mean validation RMSE; 20 parameter pairs, 5 folds.
+Ridge and RBF KRR use the same five folds at each sample size. For California,
+folds keep spatial cells together. For USA listings, folds keep home groups
+together. Housing uses shuffled KFold with seed 4330. Ridge searches
+`lambda = [0.0001, 0.001, 0.01, 0.1, 1.0]`, with `alpha = n * lambda`. RBF KRR
+searches that same lambda grid jointly with
+`gamma = [0.001, 0.01, 0.1, 1.0]` (20 pairs). Both searches select by mean
+validation RMSE. OLS has no tuning parameter. Linear KRR uses the lambda chosen
+by ridge CV; at that penalty the two methods are mathematically equivalent.
 
-The selected `(lambda, gamma)` pairs for 100, 250, and 436 training rows were
-`(0.001, 0.001)`, `(0.0001, 0.001)`, and `(0.001, 0.01)` respectively.
+As an independent implementation check, linear KRR and primal ridge were also
+fit at reference `lambda = 0.01`, using `alpha = n * lambda`. The largest
+absolute held-out prediction difference over every dataset and sample size was
+`9.32e-7` target units (USA listings, 1,000 training rows).
 
-For the linear-kernel check, predictors and prices use the same training-mean
-centering. At reference `lambda = 0.01`, ridge uses `alpha = n * lambda`, where
-`n` is that fit's training row count. On the held-out homes, the largest
-absolute prediction difference was `3.17e-8` raw price units (at `n = 436`).
-This is numerical agreement between the two implementations.
+Kernel construction, final solver fit, prediction, preprocessing, and grid
+search wall time are recorded in `model_results.csv`. Grid-search wall time
+includes fold preprocessing, all candidate fits, and the final refit. Final
+kernel-build and solver-fit timings describe the selected full-training refit
+separately; they are not additive to tuning time. Timing charts use a log axis
+where model runtimes differ substantially.
 
-## Held-out results and timing
+## Held-out errors at the largest training size
 
-| Training rows | Test rows | RBF RMSE | RBF MAE | Linear KRR / ridge RMSE | Linear KRR / ridge MAE | Kernel construction (s) | Solve (s) | Tuning (s) |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 109 | 1,230,288 | 864,527 | 1,198,750 | 843,953 | 0.00019 | 0.00024 | 1.201 |
-| 250 | 109 | 1,119,322 | 785,022 | 1,117,926 | 789,706 | 0.00708 | 0.05677 | 0.305 |
-| 436 | 109 | 1,086,006 | 777,439 | 1,095,878 | 776,054 | 0.00235 | 0.10220 | 0.464 |
+| Dataset | Training rows | Model | RMSE | MAE | Selected setting |
+| --- | ---: | --- | ---: | ---: | --- |
+| Housing | 436 | OLS | 1,094,197 | 776,929 | — |
+| Housing | 436 | Ridge | 1,095,878 | 776,054 | lambda = 0.01 |
+| Housing | 436 | Linear KRR | 1,095,878 | 776,054 | lambda = 0.01 |
+| Housing | 436 | RBF KRR | 1,086,006 | 777,439 | lambda = 0.001, gamma = 0.01 |
+| California | 1,000 | OLS | 85,590 | 59,157 | — |
+| California | 1,000 | Ridge | 84,788 | 58,229 | lambda = 0.01 |
+| California | 1,000 | Linear KRR | 84,788 | 58,229 | lambda = 0.01 |
+| California | 1,000 | RBF KRR | 140,439 | 118,135 | lambda = 0.0001, gamma = 0.01 |
+| USA Real Estate | 1,000 | OLS | 1,059,967 | 468,582 | — |
+| USA Real Estate | 1,000 | Ridge | 987,143 | 400,209 | lambda = 1.0 |
+| USA Real Estate | 1,000 | Linear KRR | 987,143 | 400,209 | lambda = 1.0 |
+| USA Real Estate | 1,000 | RBF KRR | 1,062,052 | 304,638 | lambda = 0.01, gamma = 0.1 |
 
-Kernel construction and solve times are from the final refit at each training
-size. Tuning time is the wall-clock time for the full 5-fold, 20-pair grid
-search, including the final refit; it therefore includes many kernel builds
-and solves and is not an additive component of the single-refit columns.
-Parallel scheduling and process startup affect these small timing values.
+Ridge and linear KRR have the same displayed errors because they use the same
+selected penalty; the small numerical difference is below the shown precision.
+Full metrics at every nested sample size are in `model_results.csv`.
 
-The RBF model was worse than the linear baseline at 100 rows. At 250 and 436
-rows, it had slightly lower RMSE, while linear KRR had slightly lower MAE at
-both sizes. These are small differences, so this split gives limited evidence
-that the nonlinear kernel improves predictions. Increasing the training set
-reduced RBF RMSE by about 12% and MAE by about 10% from 100 to 436 rows. These
-results describe this dataset's individual-home asking price target only.
-They should not be compared numerically with California's
-census-block median values or U.S. listing prices, which represent different
-targets and sampling processes.
+## Timing at the largest training size
 
-## Validation rules for the other sources
+| Dataset | Model | Kernel build (s) | Solver fit (s) | Tuning (s) |
+| --- | --- | ---: | ---: | ---: |
+| Housing | OLS | 0.000000 | 0.000433 | 0.000000 |
+| Housing | Ridge | 0.000000 | 0.000426 | 0.131803 |
+| Housing | Linear KRR | 0.016974 | 0.072416 | 0.131803 |
+| Housing | RBF KRR | 0.011997 | 0.082081 | 0.423633 |
+| California | OLS | 0.000000 | 0.001925 | 0.000000 |
+| California | Ridge | 0.000000 | 0.000642 | 0.156716 |
+| California | Linear KRR | 0.005629 | 0.238425 | 0.156716 |
+| California | RBF KRR | 0.010182 | 0.083922 | 0.664443 |
+| USA Real Estate | OLS | 0.000000 | 0.018002 | 0.000000 |
+| USA Real Estate | Ridge | 0.000000 | 0.002781 | 0.116982 |
+| USA Real Estate | Linear KRR | 0.007942 | 0.107286 | 0.116982 |
+| USA Real Estate | RBF KRR | 0.011242 | 0.103652 | 0.768239 |
 
-The U.S. CSV calls its fields `status` and `prev_sold_date`. A current
-`for_sale` status may be known at pricing time, but the column also includes
-post-listing states such as `sold`, so it would condition predictions on a
-later outcome. `prev_sold_date` refers to an earlier sale and could be known,
-but the source does not establish its availability when each listing was
-priced; both fields are excluded. Repeat listings are grouped by the source's
-`street`, city, state, and ZIP key. The field is an identifier in this dataset,
-not a street address.
+Preprocessing time at the largest fit was 0.007812 s for Housing, 0.028344 s
+for California, and 0.020053 s for USA Real Estate. Ridge and linear KRR share
+the same CV-selected lambda, so the tuning time shown for both is the one shared
+ridge lambda search, not two separate searches.
 
-For California, the planned held-out test is the full southern latitude band
-(`latitude < 35.5`), with geographic blocks also kept intact across tuning
-folds. This tests transfer to a distinct region instead of randomly splitting
-nearby census blocks. Neither of these additional datasets is included in the
-first-run metric table above.
+### Chosen RBF settings by training size
+
+| Dataset | Training rows | lambda | gamma | RMSE | MAE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Housing | 100 | 0.001 | 0.001 | 1,230,288 | 864,527 |
+| Housing | 250 | 0.0001 | 0.001 | 1,119,322 | 785,022 |
+| Housing | 436 | 0.001 | 0.01 | 1,086,006 | 777,439 |
+| California | 100 | 0.001 | 0.01 | 98,530 | 70,733 |
+| California | 250 | 0.0001 | 0.01 | 126,339 | 104,873 |
+| California | 500 | 0.0001 | 0.01 | 142,081 | 121,007 |
+| California | 1,000 | 0.0001 | 0.01 | 140,439 | 118,135 |
+| USA Real Estate | 100 | 0.0001 | 0.001 | 1,061,766 | 505,764 |
+| USA Real Estate | 250 | 0.0001 | 0.001 | 1,014,475 | 374,122 |
+| USA Real Estate | 500 | 0.0001 | 0.001 | 971,148 | 368,742 |
+| USA Real Estate | 1,000 | 0.01 | 0.1 | 1,062,052 | 304,638 |
+
+## Interpretation
+
+On Housing, RBF has the lowest RMSE at 436 rows, but its MAE is slightly above
+the linear models. At 100 rows the linear models do better on both metrics.
+The nonlinear gains are modest and depend on sample size and metric.
+
+California is the clearest failure for RBF in this design. The test set is an
+unseen southern region, so the model must extrapolate geographically. Ridge
+outperforms RBF substantially at every sample size. The selected gamma stays
+at 0.01 and lambda reaches the low end of its grid at the larger samples,
+suggesting the current search range does not remove the regional transfer
+problem. This result supports using spatial holdouts when making claims about
+new areas.
+
+For USA listings, RBF at 1,000 rows has lower MAE than ridge but higher RMSE.
+This points to improved typical errors alongside some larger misses. The
+sampled test homes are separate from training home keys, but the 5,000-row
+experiment sample limits conclusions about the full national listings
+population.
+
+These results show that a nonlinear kernel is useful when local similarity
+patterns transfer to held-out homes, but it does not guarantee better
+predictions under geographic or distribution shift. Exact KRR remains
+computationally practical at the tested sizes; its quadratic kernel storage
+and cubic solve cost make larger samples expensive. Possible improvements
+include broader or data-scaled gamma grids, more spatially aware features,
+larger group-aware samples, and approximate kernel methods.
+
+## Figures
+
+Each figure set uses the revised test and fold design. Prediction and residual
+plots use the largest training fit for each dataset. Figures are also shown
+in the [static results site](site/index.html).
+
+### Housing
+
+![Housing held-out metrics](housing/metrics.png)
+
+![Housing runtime](housing/runtime.png)
+
+![Housing predictions](housing/predictions.png)
+
+![Housing residuals](housing/residuals.png)
+
+### California
+
+![California held-out metrics](california/metrics.png)
+
+![California runtime](california/runtime.png)
+
+![California predictions](california/predictions.png)
+
+![California residuals](california/residuals.png)
+
+### USA Real Estate
+
+![USA Real Estate held-out metrics](usarealestate/metrics.png)
+
+![USA Real Estate runtime](usarealestate/runtime.png)
+
+![USA Real Estate predictions](usarealestate/predictions.png)
+
+![USA Real Estate residuals](usarealestate/residuals.png)

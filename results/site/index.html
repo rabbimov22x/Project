@@ -1,196 +1,120 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A visual summary of kernel ridge housing price experiments.">
-  <title>Housing Price Models — Results</title>
-  <style>
-    :root {
-      color-scheme: light;
-      --ink: #142521;
-      --muted: #60716b;
-      --paper: #f4f6f1;
-      --panel: #fff;
-      --line: #dbe2dc;
-      --green: #176b55;
-      --green-soft: #dceee6;
-      --orange: #d97943;
-      --blue: #5178a5;
-      --purple: #9373b2;
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    a { color: var(--green); text-underline-offset: 3px; }
-    .shell { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
-    header { padding: 28px 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); }
-    .brand { font-size: 14px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
-    .top-link { font-size: 14px; }
-    .hero { padding: 62px 0 42px; display: grid; grid-template-columns: 1.5fr .7fr; gap: 36px; align-items: end; }
-    .eyebrow { color: var(--green); font-size: 13px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
-    h1 { max-width: 720px; margin: 12px 0 14px; font-size: clamp(38px, 6vw, 66px); line-height: 1.01; letter-spacing: -.055em; }
-    .lede { max-width: 690px; margin: 0; color: var(--muted); font-size: 18px; }
-    .hero-note { border-left: 3px solid var(--orange); padding: 8px 0 8px 18px; color: var(--muted); font-size: 14px; }
-    .hero-note strong { display: block; color: var(--ink); font-size: 17px; margin-bottom: 5px; }
-    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0 0 46px; }
-    .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; min-height: 106px; }
-    .stat span { color: var(--muted); display: block; font-size: 13px; }
-    .stat strong { display: block; margin-top: 7px; font-size: 25px; letter-spacing: -.035em; }
-    section { margin: 0 0 52px; }
-    .section-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 16px; }
-    h2 { margin: 0; font-size: 27px; letter-spacing: -.04em; }
-    .section-head p { margin: 0; max-width: 560px; color: var(--muted); font-size: 14px; }
-    .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    .chart-card, .data-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
-    .chart-card h3 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
-    .chart-card .sub { color: var(--muted); margin: 4px 0 10px; font-size: 13px; }
-    svg { width: 100%; height: auto; overflow: visible; }
-    .legend { display: flex; flex-wrap: wrap; gap: 12px 18px; margin-top: 4px; color: var(--muted); font-size: 13px; }
-    .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
-    .wide { margin-top: 16px; }
-    .timing-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
-    .time-item { border-top: 2px solid var(--line); padding-top: 10px; }
-    .time-item strong { display: block; font-size: 16px; }
-    .time-item span { color: var(--muted); font-size: 13px; }
-    .callout { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    .note { background: #e8efe9; border-radius: 14px; padding: 22px 24px; }
-    .note.pending { background: #fff0e6; }
-    .note h3 { margin: 0 0 7px; font-size: 17px; }
-    .note p { margin: 0; color: #485c55; font-size: 14px; }
-    .data-table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 14px; }
-    .data-table th, .data-table td { padding: 11px 9px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
-    .data-table th:first-child, .data-table td:first-child { text-align: left; }
-    .data-table th { color: var(--muted); font-size: 12px; font-weight: 650; }
-    footer { padding: 24px 0 38px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 20px; color: var(--muted); font-size: 13px; }
-    @media (max-width: 760px) {
-      .hero { grid-template-columns: 1fr; padding-top: 40px; }
-      .stats { grid-template-columns: repeat(2, 1fr); }
-      .chart-grid, .callout { grid-template-columns: 1fr; }
-      .section-head { display: block; }
-      .section-head p { margin-top: 7px; }
-      .data-card { overflow-x: auto; }
-      footer { display: block; }
-    }
-    @media (max-width: 420px) { .shell { width: min(100% - 26px, 1120px); } .stats { gap: 8px; } .stat { padding: 14px; } .stat strong { font-size: 21px; } .chart-card { padding: 16px; } }
-  </style>
-</head>
-<body>
-  <header class="shell">
-    <div class="brand">MTH 4330 · Model study</div>
-    <a class="top-link" href="../analysis.md">Read the analysis notes</a>
-  </header>
-  <main class="shell">
-    <div class="hero">
-      <div>
-        <div class="eyebrow">Kernel ridge regression · Results</div>
-        <h1>When does a nonlinear kernel help?</h1>
-        <p class="lede">A visual readout of the first completed experiment: fixed held-out homes, nested training samples, and a joint search over the RBF kernel’s smoothness and penalty.</p>
-      </div>
-      <div class="hero-note"><strong>Current scope</strong>One dataset has been rerun under the revised evaluation protocol. California and U.S. listing results are still pending that protocol.</div>
-    </div>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Held-out kernel ridge regression results for three housing datasets.">
+<title>Housing Models — Results</title>
+<style>
+:root{--ink:#17302a;--muted:#5d7169;--paper:#f3f6f2;--panel:#fff;--line:#d9e2db;--green:#176b55;--orange:#d97943}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 Inter,ui-sans-serif,system-ui,sans-serif}
+a{color:var(--green);text-underline-offset:3px}.shell{width:min(1180px,calc(100% - 40px));margin:auto}
+header{padding:24px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:16px}
+.brand,.eyebrow{font-size:13px;font-weight:750;letter-spacing:.1em;text-transform:uppercase;color:var(--green)}
+.hero{padding:54px 0 34px}h1{font-size:clamp(38px,6vw,62px);line-height:1.02;letter-spacing:-.05em;margin:10px 0 14px}
+.hero p{max-width:800px;color:var(--muted);font-size:18px}h2{font-size:32px;letter-spacing:-.04em;margin:0}h3{font-size:17px;margin:0 0 12px}
+.dataset{padding:28px;background:var(--panel);border:1px solid var(--line);border-radius:16px;margin:0 0 24px}
+.dataset-head{display:flex;justify-content:space-between;align-items:end;gap:16px}.dataset-head .eyebrow{margin:0 0 5px}
+.description,.units{color:var(--muted)}.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0}
+.facts div{background:#f4f7f4;border-radius:10px;padding:14px}.facts span{display:block;color:var(--muted);font-size:13px}.facts strong{font-size:22px}
+.tables{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:20px 0}.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:9px;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}thead th{color:var(--muted);font-weight:650;font-size:12px}
+.gallery{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:22px}figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px}
+figure img{display:block;width:100%;height:auto}figcaption{font-size:13px;color:var(--muted);padding:8px 4px 2px}
+.method{padding:20px 0 40px;color:var(--muted);font-size:14px}footer{padding:24px 0 36px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+@media(max-width:760px){.shell{width:calc(100% - 24px)}.tables,.gallery{grid-template-columns:1fr}.facts{grid-template-columns:1fr 1fr}.dataset{padding:18px}}
+</style></head><body>
+<header class="shell"><div class="brand">MTH 4330 · Housing price prediction</div><a href="../analysis.md">Full analysis notes</a></header>
+<main class="shell"><div class="hero"><div class="eyebrow">Kernel ridge regression · Results</div><h1>Three datasets, one evaluation protocol</h1>
+<p>Each dataset has its own fixed test rows and nested training samples. Preprocessing is fitted inside each training fold. Compare models within each dataset: the targets represent different markets and observations.</p></div>
 
-    <div class="stats" aria-label="Experiment summary">
-      <div class="stat"><span>Usable homes</span><strong>545</strong></div>
-      <div class="stat"><span>Fixed held-out homes</span><strong>109</strong></div>
-      <div class="stat"><span>Largest training fit</span><strong>436</strong></div>
-      <div class="stat"><span>Price units</span><strong>Raw source units</strong></div>
-    </div>
-
-    <section>
-      <div class="section-head">
-        <h2>Held-out error</h2>
-        <p>Each point uses the same 109 test homes. Lower values are better; the RBF model was selected by five-fold training RMSE at each sample size.</p>
+    <section id="housing" class="dataset">
+      <div class="dataset-head">
+        <div><p class="eyebrow">Dataset</p><h2>Housing</h2></div>
+        <a href="https://www.kaggle.com/datasets/yasserh/housing-prices-dataset">Data source</a>
       </div>
-      <div class="chart-grid">
-        <article class="chart-card">
-          <h3>Root mean squared error</h3>
-          <p class="sub">Raw price units · fixed test set</p>
-          <svg id="rmseChart" viewBox="0 0 520 300" role="img" aria-label="Line chart comparing RBF and linear KRR held-out RMSE as training size increases"></svg>
-          <div class="legend"><span><i style="background:#176b55"></i>RBF KRR</span><span><i style="background:#d97943"></i>Linear KRR / ridge</span></div>
-        </article>
-        <article class="chart-card">
-          <h3>Mean absolute error</h3>
-          <p class="sub">Raw price units · fixed test set</p>
-          <svg id="maeChart" viewBox="0 0 520 300" role="img" aria-label="Line chart comparing RBF and linear KRR held-out mean absolute error as training size increases"></svg>
-          <div class="legend"><span><i style="background:#176b55"></i>RBF KRR</span><span><i style="background:#d97943"></i>Linear KRR / ridge</span></div>
-        </article>
+      <p class="description">All 545 usable homes; a seeded 80/20 split and nested training samples share the same fixed test homes.</p>
+      <div class="facts">
+        <div><span>Usable source rows</span><strong>545</strong></div>
+        <div><span>Experiment sample</span><strong>545</strong></div>
+        <div><span>Fixed test rows</span><strong>109</strong></div>
+        <div><span>Largest training fit</span><strong>436</strong></div>
       </div>
-    </section>
-
-    <section>
-      <div class="section-head">
-        <h2>Computation grows with sample size</h2>
-        <p>Refit timing is reported separately from the full grid search. The search evaluates 20 lambda/gamma pairs on five folds; timings are wall-clock seconds.</p>
-      </div>
-      <article class="chart-card wide">
-        <h3>Final refit time</h3>
-        <p class="sub">Kernel construction and linear-system solve</p>
-        <svg id="timeChart" viewBox="0 0 1000 290" role="img" aria-label="Grouped bar chart of kernel construction and solve time by training sample size"></svg>
-        <div class="legend"><span><i style="background:#5178a5"></i>Kernel construction</span><span><i style="background:#9373b2"></i>Linear solve</span></div>
-        <div class="timing-grid" id="tuningTimes"></div>
-      </article>
-    </section>
-
-    <section>
-      <div class="section-head">
-        <h2>What the numbers say</h2>
-        <p>Linear KRR and ridge use the same centered features and price target, with ridge penalty set to n × lambda.</p>
-      </div>
-      <div class="callout">
-        <div class="note"><h3>Small, mixed gains</h3><p>At 100 training homes, RBF RMSE is higher than the linear baseline. At 250 and 436, RBF RMSE is slightly lower, while linear KRR has slightly lower MAE. The evidence for a nonlinear gain is modest on this split.</p></div>
-        <div class="note pending"><h3>Other datasets are not comparable yet</h3><p>California block medians and U.S. listing prices are different targets. Their older plots came from a random-split workflow and are omitted here until those datasets are rerun with regional and repeat-home-aware splits.</p></div>
-      </div>
-      <div class="data-card wide">
-        <h3>Selected RBF parameters and refit timing</h3>
-        <div style="overflow-x:auto">
-          <table class="data-table">
-            <thead><tr><th>Training homes</th><th>lambda</th><th>gamma</th><th>Tuning (s)</th><th>Linear KRR–ridge max diff</th></tr></thead>
-            <tbody>
-              <tr><td>100</td><td>0.001</td><td>0.001</td><td>1.201</td><td>2.14e-8</td></tr>
-              <tr><td>250</td><td>0.0001</td><td>0.001</td><td>0.305</td><td>2.65e-8</td></tr>
-              <tr><td>436</td><td>0.001</td><td>0.01</td><td>0.464</td><td>3.17e-8</td></tr>
-            </tbody>
-          </table>
+      <p class="units"><strong>Target:</strong> raw price units as supplied; source file does not specify currency</p>
+      <div class="tables">
+        <div class="table-wrap"><h3>Held-out errors at largest fit</h3>
+          <table><thead><tr><th>Model</th><th>RMSE</th><th>MAE</th><th>Selected setting</th></tr></thead>
+          <tbody><tr><th scope="row">Ordinary least squares</th><td>1,094,197</td><td>776,929</td><td>—</td></tr><tr><th scope="row">Ridge</th><td>1,095,878</td><td>776,054</td><td>lambda 0.01</td></tr><tr><th scope="row">Linear kernel KRR</th><td>1,095,878</td><td>776,054</td><td>lambda 0.01</td></tr><tr><th scope="row">RBF kernel KRR</th><td>1,086,006</td><td>777,439</td><td>lambda 0.001, gamma 0.01</td></tr></tbody></table>
+        </div>
+        <div class="table-wrap"><h3>RBF settings selected by five-fold RMSE</h3>
+          <table><thead><tr><th>Train rows</th><th>lambda</th><th>gamma</th><th>Tuning (s)</th></tr></thead>
+          <tbody><tr><td>100</td><td>0.001</td><td>0.001</td><td>0.225</td></tr><tr><td>250</td><td>0.0001</td><td>0.001</td><td>0.239</td></tr><tr><td>436</td><td>0.001</td><td>0.01</td><td>0.424</td></tr></tbody></table>
         </div>
       </div>
+      <div class="gallery"><figure><a href="../housing/metrics.png"><img loading="lazy" src="../housing/metrics.png" alt="RMSE and MAE by nested training size"></a><figcaption>RMSE and MAE by nested training size</figcaption></figure>
+<figure><a href="../housing/runtime.png"><img loading="lazy" src="../housing/runtime.png" alt="Kernel, fitting, and tuning time"></a><figcaption>Kernel, fitting, and tuning time</figcaption></figure>
+<figure><a href="../housing/predictions.png"><img loading="lazy" src="../housing/predictions.png" alt="Actual vs predicted at 436 training rows"></a><figcaption>Actual vs predicted at 436 training rows</figcaption></figure>
+<figure><a href="../housing/residuals.png"><img loading="lazy" src="../housing/residuals.png" alt="Residuals at 436 training rows"></a><figcaption>Residuals at 436 training rows</figcaption></figure></div>
     </section>
-  </main>
-  <footer class="shell">
-    <span>Housing Prices · 545 usable rows · fixed 80/20 split · seed 4330</span>
-    <span><a href="https://github.com/smaharjan-dev/HousingPricePrediction">Public project repository</a></span>
-  </footer>
-  <script>
-    const rows = [
-      {n: 100, rmse: 1230287.592, mae: 864526.967, linearRmse: 1198749.750, linearMae: 843953.363, kernel: .000192, solve: .000235, tune: 1.201},
-      {n: 250, rmse: 1119321.918, mae: 785022.120, linearRmse: 1117925.547, linearMae: 789706.230, kernel: .007078, solve: .056769, tune: .305},
-      {n: 436, rmse: 1086005.874, mae: 777438.874, linearRmse: 1095877.528, linearMae: 776053.706, kernel: .002354, solve: .102201, tune: .464}
-    ];
-    const fmt = v => Math.round(v).toLocaleString("en-US");
-    function lineChart(id, key, otherKey, label) {
-      const svg = document.getElementById(id), w=520, h=300, l=70, r=18, t=18, b=48;
-      const values = rows.flatMap(d => [d[key], d[otherKey]]), min=Math.min(...values)*.97, max=Math.max(...values)*1.02;
-      const x = i => l + i*(w-l-r)/(rows.length-1), y = v => t+(max-v)*(h-t-b)/(max-min);
-      let s = `<text x="${l}" y="14" class="axis-title">${label} (lower is better)</text>`;
-      for(let j=0;j<4;j++){const v=min+(max-min)*j/3, yy=y(v); s+=`<line x1="${l}" y1="${yy}" x2="${w-r}" y2="${yy}" stroke="#e5eae5"/><text x="${l-9}" y="${yy+4}" text-anchor="end" class="tick">${(v/1e6).toFixed(2)}m</text>`;}
-      rows.forEach((d,i)=>{s+=`<text x="${x(i)}" y="${h-14}" text-anchor="middle" class="tick">${d.n}</text>`;});
-      [[key,"#176b55"],[otherKey,"#d97943"]].forEach(([k,c])=>{
-        const pts=rows.map((d,i)=>`${x(i)},${y(d[k])}`).join(" "); s+=`<polyline fill="none" stroke="${c}" stroke-width="3" points="${pts}"/>`;
-        rows.forEach((d,i)=>{s+=`<circle cx="${x(i)}" cy="${y(d[k])}" r="5" fill="${c}"/><title>${d.n} homes: ${fmt(d[k])} raw price units</title>`;});
-      });
-      svg.innerHTML=s+`<style>.tick{fill:#64736d;font:12px system-ui}.axis-title{fill:#52645d;font:12px system-ui}</style>`;
-    }
-    lineChart("rmseChart","rmse","linearRmse","RMSE");
-    lineChart("maeChart","mae","linearMae","MAE");
-    function timeBars(){
-      const svg=document.getElementById("timeChart"), w=1000,h=290,l=90,r=25,t=20,b=48;
-      const max=.11, y=v=>t+(max-v)*(h-t-b)/max, base=y(0), group=(w-l-r)/rows.length, bar=34;
-      let s="";
-      for(let j=0;j<=4;j++){let v=j*.025,yy=y(v);s+=`<line x1="${l}" y1="${yy}" x2="${w-r}" y2="${yy}" stroke="#e5eae5"/><text x="${l-10}" y="${yy+4}" text-anchor="end" class="tick">${v.toFixed(3)}s</text>`;}
-      rows.forEach((d,i)=>{let cx=l+group*(i+.5);[[d.kernel,"#5178a5",-bar/2-2],[d.solve,"#9373b2",bar/2+2]].forEach(([v,c,dx])=>{let yy=y(v);s+=`<rect x="${cx+dx}" y="${yy}" width="${bar}" height="${Math.max(1,base-yy)}" rx="4" fill="${c}"><title>${v.toFixed(6)} seconds</title></rect>`;});s+=`<text x="${cx}" y="${h-14}" text-anchor="middle" class="tick">${d.n} homes</text>`;});
-      svg.innerHTML=s+`<style>.tick{fill:#64736d;font:12px system-ui}</style>`;
-      document.getElementById("tuningTimes").innerHTML=rows.map(d=>`<div class="time-item"><strong>${d.n} homes · ${d.tune.toFixed(3)} s</strong><span>Full tuning search, including final refit</span></div>`).join("");
-    }
-    timeBars();
-  </script>
-</body>
-</html>
+
+
+    <section id="california" class="dataset">
+      <div class="dataset-head">
+        <div><p class="eyebrow">Dataset</p><h2>California</h2></div>
+        <a href="https://www.kaggle.com/datasets/camnugent/california-housing-prices">Data source</a>
+      </div>
+      <p class="description">A random 5,000-row experiment sample; all sampled homes south of latitude 35.5 are held out as one test region. Five-fold tuning groups northern training homes into spatial cells.</p>
+      <div class="facts">
+        <div><span>Usable source rows</span><strong>20,640</strong></div>
+        <div><span>Experiment sample</span><strong>5,000</strong></div>
+        <div><span>Fixed test rows</span><strong>2,799</strong></div>
+        <div><span>Largest training fit</span><strong>1,000</strong></div>
+      </div>
+      <p class="units"><strong>Target:</strong> US dollars per census block median house value</p>
+      <div class="tables">
+        <div class="table-wrap"><h3>Held-out errors at largest fit</h3>
+          <table><thead><tr><th>Model</th><th>RMSE</th><th>MAE</th><th>Selected setting</th></tr></thead>
+          <tbody><tr><th scope="row">Ordinary least squares</th><td>85,590</td><td>59,157</td><td>—</td></tr><tr><th scope="row">Ridge</th><td>84,788</td><td>58,229</td><td>lambda 0.01</td></tr><tr><th scope="row">Linear kernel KRR</th><td>84,788</td><td>58,229</td><td>lambda 0.01</td></tr><tr><th scope="row">RBF kernel KRR</th><td>140,439</td><td>118,135</td><td>lambda 0.0001, gamma 0.01</td></tr></tbody></table>
+        </div>
+        <div class="table-wrap"><h3>RBF settings selected by five-fold RMSE</h3>
+          <table><thead><tr><th>Train rows</th><th>lambda</th><th>gamma</th><th>Tuning (s)</th></tr></thead>
+          <tbody><tr><td>100</td><td>0.001</td><td>0.01</td><td>0.193</td></tr><tr><td>250</td><td>0.0001</td><td>0.01</td><td>0.293</td></tr><tr><td>500</td><td>0.0001</td><td>0.01</td><td>0.390</td></tr><tr><td>1000</td><td>0.0001</td><td>0.01</td><td>0.664</td></tr></tbody></table>
+        </div>
+      </div>
+      <div class="gallery"><figure><a href="../california/metrics.png"><img loading="lazy" src="../california/metrics.png" alt="RMSE and MAE by nested training size"></a><figcaption>RMSE and MAE by nested training size</figcaption></figure>
+<figure><a href="../california/runtime.png"><img loading="lazy" src="../california/runtime.png" alt="Kernel, fitting, and tuning time"></a><figcaption>Kernel, fitting, and tuning time</figcaption></figure>
+<figure><a href="../california/predictions.png"><img loading="lazy" src="../california/predictions.png" alt="Actual vs predicted at 1000 training rows"></a><figcaption>Actual vs predicted at 1000 training rows</figcaption></figure>
+<figure><a href="../california/residuals.png"><img loading="lazy" src="../california/residuals.png" alt="Residuals at 1000 training rows"></a><figcaption>Residuals at 1000 training rows</figcaption></figure></div>
+    </section>
+
+
+    <section id="usarealestate" class="dataset">
+      <div class="dataset-head">
+        <div><p class="eyebrow">Dataset</p><h2>Usarealestate</h2></div>
+        <a href="https://www.kaggle.com/datasets/ahmedshahriarsakib/usa-real-estate-dataset">Data source</a>
+      </div>
+      <p class="description">A random 5,000-row experiment sample; the fixed test split and five tuning folds keep source street/city/state/ZIP home keys together.</p>
+      <div class="facts">
+        <div><span>Usable source rows</span><strong>2,224,561</strong></div>
+        <div><span>Experiment sample</span><strong>5,000</strong></div>
+        <div><span>Fixed test rows</span><strong>1,000</strong></div>
+        <div><span>Largest training fit</span><strong>1,000</strong></div>
+      </div>
+      <p class="units"><strong>Target:</strong> US dollars (listing prices)</p>
+      <div class="tables">
+        <div class="table-wrap"><h3>Held-out errors at largest fit</h3>
+          <table><thead><tr><th>Model</th><th>RMSE</th><th>MAE</th><th>Selected setting</th></tr></thead>
+          <tbody><tr><th scope="row">Ordinary least squares</th><td>1,059,967</td><td>468,582</td><td>—</td></tr><tr><th scope="row">Ridge</th><td>987,143</td><td>400,209</td><td>lambda 1</td></tr><tr><th scope="row">Linear kernel KRR</th><td>987,143</td><td>400,209</td><td>lambda 1</td></tr><tr><th scope="row">RBF kernel KRR</th><td>1,062,052</td><td>304,638</td><td>lambda 0.01, gamma 0.1</td></tr></tbody></table>
+        </div>
+        <div class="table-wrap"><h3>RBF settings selected by five-fold RMSE</h3>
+          <table><thead><tr><th>Train rows</th><th>lambda</th><th>gamma</th><th>Tuning (s)</th></tr></thead>
+          <tbody><tr><td>100</td><td>0.0001</td><td>0.001</td><td>0.196</td></tr><tr><td>250</td><td>0.0001</td><td>0.001</td><td>0.283</td></tr><tr><td>500</td><td>0.0001</td><td>0.001</td><td>0.424</td></tr><tr><td>1000</td><td>0.01</td><td>0.1</td><td>0.768</td></tr></tbody></table>
+        </div>
+      </div>
+      <div class="gallery"><figure><a href="../usarealestate/metrics.png"><img loading="lazy" src="../usarealestate/metrics.png" alt="RMSE and MAE by nested training size"></a><figcaption>RMSE and MAE by nested training size</figcaption></figure>
+<figure><a href="../usarealestate/runtime.png"><img loading="lazy" src="../usarealestate/runtime.png" alt="Kernel, fitting, and tuning time"></a><figcaption>Kernel, fitting, and tuning time</figcaption></figure>
+<figure><a href="../usarealestate/predictions.png"><img loading="lazy" src="../usarealestate/predictions.png" alt="Actual vs predicted at 1000 training rows"></a><figcaption>Actual vs predicted at 1000 training rows</figcaption></figure>
+<figure><a href="../usarealestate/residuals.png"><img loading="lazy" src="../usarealestate/residuals.png" alt="Residuals at 1000 training rows"></a><figcaption>Residuals at 1000 training rows</figcaption></figure></div>
+    </section>
+
+<div class="method"><strong>Protocol:</strong> seeded experiment samples capped at 5,000 source rows; nested training sizes up to 1,000 (all 436 Housing training rows at the largest fit); five-fold CV; joint RBF grid of lambda [0.0001, 0.001, 0.01, 0.1, 1.0] and gamma [0.001, 0.01, 0.1, 1.0]. Ridge uses the same folds and applies alpha = n_fit × lambda within each fit. Timing charts separate kernel construction, solver fitting, and grid search.</div>
+</main><footer class="shell"><a href="https://github.com/smaharjan-dev/HousingPricePrediction">Public project repository</a> · Static figures are generated from the CSV outputs; no external JavaScript is required.</footer>
+</body></html>
