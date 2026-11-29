@@ -11,19 +11,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-## Run preprocessing
-
-```bash
-.venv/bin/python src/preprocessing.py
-```
-
-## Download the USA dataset
-
-The USA CSV can be downloaded again with:
-
-```bash
-.venv/bin/python src/download_data.py
-```
+## Download datasets
 
 Download the smallest dataset used for the first end-to-end run:
 
@@ -31,15 +19,24 @@ Download the smallest dataset used for the first end-to-end run:
 .venv/bin/python src/download_data.py housing
 ```
 
+Download the USA real-estate listing dataset with:
+
+```bash
+.venv/bin/python src/download_data.py usarealestate
+```
+
+The California housing CSV is included in `data/CaliforniaHousingPrices.csv`.
+
 ## Run the model experiments
 
 ```bash
 .venv/bin/python src/experiments.py
 ```
 
-The default runs the 545-row Housing Prices dataset from download through
-prediction. Select another configured dataset explicitly with
-`--dataset california` or `--dataset usarealestate`.
+The default runs the 545-row Housing Prices dataset through preprocessing,
+cross-validation, and held-out prediction. Select another configured dataset
+explicitly with `--dataset california` or `--dataset usarealestate` (download
+the USA CSV first).
 
 ## Dataset status
 
@@ -54,4 +51,8 @@ prediction. Select another configured dataset explicitly with
 
 The current first-dataset analysis, including the tuning grid, split rules,
 metrics, and timings, is documented in [`results/analysis.md`](results/analysis.md).
-Machine-readable metrics are written to `results/housing_analysis.csv`.
+Machine-readable metrics are written to `results/housing_analysis.csv`. Open
+[`results/site/index.html`](results/site/index.html) in a browser to view the
+static graphs page. The California and USA graph files already in `results/`
+are from the earlier exploratory workflow; they are not presented as results
+from the revised evaluation protocol.
