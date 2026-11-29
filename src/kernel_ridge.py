@@ -1,4 +1,5 @@
 import numpy as np
+import time
 from scipy.linalg import cho_solve, cholesky
 from sklearn.base import BaseEstimator, RegressorMixin
 
@@ -51,11 +52,14 @@ class KernelRidgeRegressor(BaseEstimator, RegressorMixin):
         self.y_mean_ = float(np.mean(y))
         centered_y = y - self.y_mean_
 
+        kernel_start = time.perf_counter()
         self.kernel_matrix_ = self._kernel_matrix(X, X)
+        self.kernel_seconds_ = time.perf_counter() - kernel_start
         regularized_matrix = (
             self.kernel_matrix_
             + len(X) * self.lambda_ * np.eye(len(X))
         )
+        fit_start = time.perf_counter()
         factor = cholesky(
             regularized_matrix,
             lower=True,
@@ -66,6 +70,7 @@ class KernelRidgeRegressor(BaseEstimator, RegressorMixin):
             centered_y,
             check_finite=True
         )
+        self.solve_seconds_ = time.perf_counter() - fit_start
         return self
 
     def predict(self, X):

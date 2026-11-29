@@ -1,181 +1,85 @@
-
-import pandas as pd
-import numpy as np
-
+"""Dataset definitions and fold-local preprocessing for the experiments."""
 from pathlib import Path
-from sklearn.model_selection import train_test_split
-from sklearn.impute import SimpleImputer
-from sklearn.preprocessing import StandardScaler, OneHotEncoder
+
+import numpy as np
+import pandas as pd
 from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
-
-
-# --------------------------------------------------
-# 1. Project directory
-# --------------------------------------------------
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_DIR / "data"
-
-
-# --------------------------------------------------
-# 2. Dataset configurations
-# --------------------------------------------------
 
 DATASETS = {
     "housing": {
         "file": "HousingPrices.csv",
         "target": "price",
-        "features": [
-            "area", "bedrooms", "bathrooms", "stories",
-            "parking", "mainroad", "guestroom", "basement",
-            "hotwaterheating", "airconditioning", "prefarea",
-            "furnishingstatus"
-        ]
+        "features": ["area", "bedrooms", "bathrooms", "stories", "parking",
+                     "mainroad", "guestroom", "basement", "hotwaterheating",
+                     "airconditioning", "prefarea", "furnishingstatus"],
+        "split": "random",
+        "source": "https://www.kaggle.com/datasets/yasserh/housing-prices-dataset",
+        "price_units": "raw price units as supplied; source file does not specify currency",
     },
-
     "california": {
         "file": "CaliforniaHousingPrices.csv",
         "target": "median_house_value",
-        "features": [
-            "longitude", "latitude", "housing_median_age",
-            "total_rooms", "total_bedrooms", "population",
-            "households", "median_income", "ocean_proximity"
-        ]
+        "features": ["longitude", "latitude", "housing_median_age", "total_rooms",
+                     "total_bedrooms", "population", "households", "median_income",
+                     "ocean_proximity"],
+        "split": "california_region",
+        "source": "https://www.kaggle.com/datasets/camnugent/california-housing-prices",
+        "price_units": "US dollars per census block median house value",
     },
-
     "usarealestate": {
         "file": "USARealEstate.csv",
         "target": "price",
-        "features": [
-            "bed", "bath", "acre_lot", "house_size",
-            "status", "state"
-        ]
-    }
+        # Current status and previous sale date are excluded because the
+        # timing/availability of these fields is ambiguous for this task.
+        "features": ["bed", "bath", "acre_lot", "house_size", "state"],
+        "split": "home_group",
+        "group_columns": ["street", "city", "state", "zip_code"],
+        "source": "https://www.kaggle.com/datasets/ahmedshahriarsakib/usa-real-estate-dataset",
+        "price_units": "US dollars (listing prices)",
+    },
 }
 
 
-# --------------------------------------------------
-# 3. Preprocessing function
-# --------------------------------------------------
-
-def prepare_dataset(dataset_name, sample_size=5000):
+def load_dataset(dataset_name):
     if dataset_name not in DATASETS:
-        valid_names = ", ".join(sorted(DATASETS))
-        raise ValueError(
-            f"Unknown dataset '{dataset_name}'. Valid datasets: {valid_names}"
-        )
-
-    if not isinstance(sample_size, int) or sample_size <= 0:
-        raise ValueError("sample_size must be a positive integer")
-
+        raise ValueError(f"Unknown dataset '{dataset_name}'")
     config = DATASETS[dataset_name]
+    path = DATA_DIR / config["file"]
+    if not path.is_file():
+        raise FileNotFoundError(f"Dataset file not found: {path}")
+    frame = pd.read_csv(path)
+    required = set(config["features"] + [config["target"]])
+    missing = sorted(required.difference(frame.columns))
+    if missing:
+        raise KeyError(f"{config['file']} is missing columns: {', '.join(missing)}")
+    frame = frame.dropna(subset=[config["target"]])
+    frame = frame.loc[frame[config["target"]] > 0].drop_duplicates().reset_index(drop=True)
+    return frame
 
-    # Load dataset
-    data_path = DATA_DIR / config["file"]
-    if not data_path.is_file():
-        raise FileNotFoundError(
-            f"Dataset file not found: {data_path}"
-        )
 
-    df = pd.read_csv(data_path)
-
-    target = config["target"]
-    features = config["features"]
-
-    required_columns = set(features + [target])
-    missing_columns = sorted(required_columns.difference(df.columns))
-    if missing_columns:
-        raise KeyError(
-            f"{config['file']} is missing required columns: "
-            f"{', '.join(missing_columns)}"
-        )
-
-    # Remove rows with missing or invalid target values
-    df = df.dropna(subset=[target])
-    df = df[df[target] > 0]
-    df = df.drop_duplicates()
-
-    # Sample large datasets
-    if len(df) > sample_size:
-        df = df.sample(
-            n=sample_size,
-            random_state=4330
-        )
-
-    # Separate predictors and target
-    X = df[features]
-    y = df[target]
-
-    # Train/test split
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y,
-        test_size=0.20,
-        random_state=4330
-    )
-
-    # Identify numerical and categorical columns
-    numerical_cols = X_train.select_dtypes(
-        include=np.number
-    ).columns.tolist()
-
-    categorical_cols = X_train.select_dtypes(
-        exclude=np.number
-    ).columns.tolist()
-
-    # Numerical preprocessing
-    numerical_pipeline = Pipeline([
-        ("imputer", SimpleImputer(strategy="median")),
-        ("scaler", StandardScaler())
+def make_preprocessor(X):
+    numeric = X.select_dtypes(include=np.number).columns.tolist()
+    categorical = X.select_dtypes(exclude=np.number).columns.tolist()
+    # Numeric scaling and one-hot encoding are learned within each training
+    # fold. The final scaler centers every resulting column, including dummies.
+    pieces = []
+    if numeric:
+        pieces.append(("numeric", Pipeline([
+            ("impute", SimpleImputer(strategy="median")),
+            ("scale", StandardScaler()),
+        ]), numeric))
+    if categorical:
+        pieces.append(("categorical", Pipeline([
+            ("impute", SimpleImputer(strategy="most_frequent")),
+            ("encode", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
+        ]), categorical))
+    return Pipeline([
+        ("columns", ColumnTransformer(pieces, remainder="drop")),
+        ("center", StandardScaler(with_mean=True, with_std=False)),
     ])
-
-    # Categorical preprocessing
-    categorical_pipeline = Pipeline([
-        ("imputer", SimpleImputer(strategy="most_frequent")),
-        ("encoder", OneHotEncoder(
-            handle_unknown="ignore",
-            sparse_output=False
-        ))
-    ])
-
-    # Combine preprocessing
-    preprocessor = ColumnTransformer([
-        ("numerical", numerical_pipeline, numerical_cols),
-        ("categorical", categorical_pipeline, categorical_cols)
-    ])
-
-    # Fit only on training data
-    X_train_processed = preprocessor.fit_transform(X_train)
-
-    # Transform test data using training parameters
-    X_test_processed = preprocessor.transform(X_test)
-
-    return (
-        X_train_processed,
-        X_test_processed,
-        y_train.to_numpy(),
-        y_test.to_numpy()
-    )
-
-
-# --------------------------------------------------
-# 4. Test the preprocessing function
-# --------------------------------------------------
-
-if __name__ == "__main__":
-
-    for name, config in DATASETS.items():
-
-        print(f"\nTesting dataset: {name}")
-
-        data_path = DATA_DIR / config["file"]
-        if not data_path.is_file():
-            print(f"Skipped: dataset file not found at {data_path}")
-            continue
-
-        X_train, X_test, y_train, y_test = prepare_dataset(name)
-
-        print("Training predictors:", X_train.shape)
-        print("Testing predictors:", X_test.shape)
-        print("Training targets:", y_train.shape)
-        print("Testing targets:", y_test.shape)

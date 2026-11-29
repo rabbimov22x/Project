@@ -1,221 +1,156 @@
+"""Fixed-test nested-sample KRR experiments with fold-local preprocessing."""
 import time
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LinearRegression, Ridge
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.model_selection import GridSearchCV
+from sklearn.base import clone
+from sklearn.linear_model import Ridge
+from sklearn.metrics import mean_absolute_error, mean_squared_error
+from sklearn.model_selection import (GridSearchCV, GroupKFold, KFold,
+                                     GroupShuffleSplit, train_test_split)
+from sklearn.pipeline import Pipeline
 
-from preprocessing import DATA_DIR, DATASETS, prepare_dataset
+from preprocessing import DATASETS, DATA_DIR, load_dataset, make_preprocessor
 from kernel_ridge import KernelRidgeRegressor
-
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 RESULTS_DIR = PROJECT_DIR / "results"
-
-RIDGE_GRID = {"alpha": [0.01, 0.1, 1.0, 10.0, 100.0]}
-LINEAR_KRR_GRID = {"lambda_": [1e-4, 1e-3, 1e-2, 1e-1, 1.0]}
-RBF_KRR_GRID = {
-    "lambda_": [1e-4, 1e-3, 1e-2, 1e-1, 1.0],
-    "gamma": [1e-3, 1e-2, 1e-1, 1.0],
-}
+LAMBDAS = [1e-4, 1e-3, 1e-2, 1e-1, 1.0]
+GAMMAS = [1e-3, 1e-2, 1e-1, 1.0]
+REFERENCE_LAMBDA = 1e-2
 
 
-def evaluate_model(name, model, X_train, y_train, X_test, y_test):
-    start = time.perf_counter()
-    model.fit(X_train, y_train)
-    fit_seconds = time.perf_counter() - start
-
-    start = time.perf_counter()
-    predictions = model.predict(X_test)
-    predict_seconds = time.perf_counter() - start
-
-    rmse = float(np.sqrt(mean_squared_error(y_test, predictions)))
-    return {
-        "model": name,
-        "rmse": rmse,
-        "mae": float(mean_absolute_error(y_test, predictions)),
-        "r2": float(r2_score(y_test, predictions)),
-        "fit_seconds": fit_seconds,
-        "predict_seconds": predict_seconds,
-        "parameters": model.get_params(),
-        "predictions": predictions,
-    }
+def spatial_regions(frame):
+    """Coarse geographic blocks used to keep California CV folds regional."""
+    lon = pd.qcut(frame.longitude, 4, labels=False, duplicates="drop")
+    lat = pd.qcut(frame.latitude, 4, labels=False, duplicates="drop")
+    return (lat.astype(str) + "_" + lon.astype(str)).to_numpy()
 
 
-def tune_model(model, grid, X_train, y_train):
-    search = GridSearchCV(
-        model,
-        grid,
-        scoring="neg_root_mean_squared_error",
-        cv=5,
-        n_jobs=-1,
-    )
-    search.fit(X_train, y_train)
-    return search.best_estimator_
+def split_fixed_test(frame, dataset_name):
+    config = DATASETS[dataset_name]
+    if config["split"] == "home_group":
+        cols = config["group_columns"]
+        # Normalize missing address components so repeat listings of the same
+        # known home stay in one group.
+        keys = (frame[cols].astype("string").fillna("<missing>")
+                .agg("|".join, axis=1))
+        groups = pd.factorize(keys)[0]
+        split = GroupShuffleSplit(n_splits=1, test_size=.2, random_state=4330)
+        train_idx, test_idx = next(split.split(frame, groups=groups))
+        return train_idx, test_idx
+    if config["split"] == "california_region":
+        # Keep the southern California latitude band wholly in the test set.
+        test_mask = frame.latitude < 35.5
+        test_idx = np.flatnonzero(test_mask.to_numpy())
+        train_idx = np.flatnonzero((~test_mask).to_numpy())
+        return train_idx, test_idx
+    return train_test_split(np.arange(len(frame)), test_size=.2,
+                            random_state=4330)
 
 
-def plot_predictions(dataset_name, y_test, predictions, model_name):
-    dataset_dir = RESULTS_DIR / dataset_name
-    dataset_dir.mkdir(parents=True, exist_ok=True)
-
-    figure, axis = plt.subplots(figsize=(7, 7))
-    axis.scatter(y_test, predictions, alpha=0.55)
-    limits = [
-        min(y_test.min(), predictions.min()),
-        max(y_test.max(), predictions.max()),
-    ]
-    axis.plot(limits, limits, "k--", linewidth=1)
-    axis.set_xlabel("Actual price")
-    axis.set_ylabel("Predicted price")
-    axis.set_title(f"{dataset_name}: {model_name}")
-    figure.tight_layout()
-    figure.savefig(dataset_dir / f"{model_name}_predictions.png", dpi=150)
-    residuals = y_test - predictions
-    figure, axis = plt.subplots(figsize=(7, 5))
-    axis.scatter(predictions, residuals, alpha=0.55)
-    axis.axhline(0.0, color="k", linestyle="--", linewidth=1)
-    axis.set_xlabel("Predicted price")
-    axis.set_ylabel("Residual")
-    axis.set_title(f"{dataset_name}: {model_name} residuals")
-    figure.tight_layout()
-    figure.savefig(dataset_dir / f"{model_name}_residuals.png", dpi=150)
-    plt.close(figure)
+def cv_for(dataset_name, X, training_frame):
+    if DATASETS[dataset_name]["split"] == "home_group":
+        cols = DATASETS[dataset_name]["group_columns"]
+        groups = pd.factorize(training_frame[cols].astype("string")
+                              .fillna("<missing>").agg("|".join, axis=1))[0]
+        cv = GroupKFold(n_splits=5)
+        return list(cv.split(X, groups=groups)), groups
+    if DATASETS[dataset_name]["split"] == "california_region":
+        regions = spatial_regions(training_frame)
+        cv = GroupKFold(n_splits=5)
+        return list(cv.split(X, groups=regions)), None
+    return list(KFold(n_splits=5, shuffle=True, random_state=4330).split(X)), None
 
 
-def run_dataset(dataset_name, sample_sizes):
-    rows = []
-    raw_data = DATA_DIR / DATASETS[dataset_name]["file"]
-    row_count = pd.read_csv(raw_data).shape[0]
+def pipeline(dataset_name, model):
+    frame = load_dataset(dataset_name)
+    return Pipeline([("preprocess", make_preprocessor(frame[DATASETS[dataset_name]["features"]])),
+                     ("model", model)])
 
-    for sample_size in sample_sizes:
-        if row_count < sample_size:
-            continue
 
-        X_train, X_test, y_train, y_test = prepare_dataset(
-            dataset_name,
-            sample_size=sample_size,
+def run_dataset(dataset_name):
+    config = DATASETS[dataset_name]
+    frame = load_dataset(dataset_name)
+    features, target = config["features"], config["target"]
+    train_idx, test_idx = split_fixed_test(frame, dataset_name)
+    # Retain one test set for all nested training sizes.
+    train_frame, test_frame = frame.iloc[train_idx], frame.iloc[test_idx]
+    X_test = test_frame[features]
+    y_test = test_frame[target].to_numpy(dtype=float)
+    rng = np.random.default_rng(4330)
+    train_order = rng.permutation(len(train_frame))
+    max_n = len(train_order)
+    requested_sizes = sorted(set([n for n in (100, 250, 500, 1000) if n < max_n] + [max_n]))
+    out = []
+    for n in requested_sizes:
+        selected = train_order[:n]
+        sample = train_frame.iloc[selected]
+        X_train, y_train = sample[features], sample[target].to_numpy(dtype=float)
+        cv_splits, _ = cv_for(dataset_name, X_train, sample)
+
+        # Joint search uses the same folds for every (gamma, lambda) pair.
+        estimator = pipeline(dataset_name, KernelRidgeRegressor(kernel="rbf"))
+        search = GridSearchCV(
+            estimator,
+            {"model__lambda_": LAMBDAS, "model__gamma": GAMMAS},
+            scoring="neg_root_mean_squared_error", cv=cv_splits,
+            n_jobs=-1, refit=True,
         )
-        train_rows = len(y_train)
+        tuning_start = time.perf_counter()
+        search.fit(X_train, y_train)
+        tuning_seconds = time.perf_counter() - tuning_start
+        best = search.best_estimator_
+        final_model = best.named_steps["model"]
+        pred = best.predict(X_test)
+        out.append({
+            "dataset": dataset_name, "usable_rows": len(frame), "training_rows": n,
+            "test_rows": len(test_frame), "model": "rbf_krr",
+            "lambda": final_model.lambda_, "gamma": final_model.gamma,
+            "rmse": float(np.sqrt(mean_squared_error(y_test, pred))),
+            "mae": float(mean_absolute_error(y_test, pred)),
+            "kernel_construction_seconds": final_model.kernel_seconds_,
+            "fit_seconds": final_model.solve_seconds_,
+            "tuning_seconds": tuning_seconds,
+            "test_predictions": pred,
+        })
 
-        candidates = [
-            (
-                "linear",
-                LinearRegression(),
-                {},
-            ),
-            (
-                "ridge",
-                Ridge(),
-                RIDGE_GRID,
-            ),
-            (
-                "linear_krr",
-                KernelRidgeRegressor(kernel="linear"),
-                LINEAR_KRR_GRID,
-            ),
-            (
-                "rbf_krr",
-                KernelRidgeRegressor(kernel="rbf"),
-                RBF_KRR_GRID,
-            ),
-        ]
-
-        best_predictions = None
-        best_model_name = None
-        best_rmse = float("inf")
-        for model_name, model, grid in candidates:
-            tuned_model = (
-                tune_model(model, grid, X_train, y_train)
-                if grid
-                else model
-            )
-            result = evaluate_model(
-                model_name,
-                tuned_model,
-                X_train,
-                y_train,
-                X_test,
-                y_test,
-            )
-            rows.append({
-                "dataset": dataset_name,
-                "requested_sample": sample_size,
-                "training_rows": train_rows,
-                "model": model_name,
-                "rmse": result["rmse"],
-                "mae": result["mae"],
-                "r2": result["r2"],
-                "fit_seconds": result["fit_seconds"],
-                "predict_seconds": result["predict_seconds"],
-                "parameters": str(result["parameters"]),
-            })
-
-            if result["rmse"] < best_rmse:
-                best_rmse = result["rmse"]
-                best_model_name = model_name
-                best_predictions = result["predictions"]
-
-        plot_predictions(
-            dataset_name,
-            y_test,
-            best_predictions,
-            f"{best_model_name}_{train_rows}",
-        )
-
-    return rows
-
-
-def plot_runtime(rows):
-    frame = pd.DataFrame(rows)
-    for dataset_name, dataset_rows in frame.groupby("dataset"):
-        figure, axis = plt.subplots(figsize=(8, 5))
-        for model_name, model_rows in dataset_rows.groupby("model"):
-            axis.plot(
-                model_rows["training_rows"],
-                model_rows["fit_seconds"],
-                marker="o",
-                label=model_name,
-            )
-        axis.set_xlabel("Training rows")
-        axis.set_ylabel("Fit time (seconds)")
-        axis.set_title(f"{dataset_name}: training runtime")
-        axis.legend()
-        figure.tight_layout()
-        figure.savefig(
-            RESULTS_DIR / dataset_name / "runtime.png",
-            dpi=150,
-        )
-        plt.close(figure)
+        # Exact linear-kernel KRR / ridge check at the same reference lambda.
+        linear = pipeline(dataset_name, KernelRidgeRegressor(
+            lambda_=REFERENCE_LAMBDA, kernel="linear"))
+        linear.fit(X_train, y_train)
+        Xt_train = linear.named_steps["preprocess"].transform(X_train)
+        Xt_test = linear.named_steps["preprocess"].transform(X_test)
+        y_mean = float(np.mean(y_train))
+        ridge = Ridge(alpha=n * REFERENCE_LAMBDA, fit_intercept=False)
+        ridge.fit(Xt_train, y_train - y_mean)
+        ridge_pred = ridge.predict(Xt_test) + y_mean
+        linear_pred = linear.predict(X_test)
+        diff = float(np.max(np.abs(linear_pred - ridge_pred)))
+        out[-1]["linear_krr_rmse"] = float(np.sqrt(mean_squared_error(y_test, linear_pred)))
+        out[-1]["linear_krr_mae"] = float(mean_absolute_error(y_test, linear_pred))
+        out[-1]["ridge_rmse"] = float(np.sqrt(mean_squared_error(y_test, ridge_pred)))
+        out[-1]["ridge_mae"] = float(mean_absolute_error(y_test, ridge_pred))
+        out[-1]["linear_krr_ridge_max_abs_difference"] = diff
+        out[-1]["linear_reference_lambda"] = REFERENCE_LAMBDA
+        print(f"{dataset_name} n={n}: RBF lambda={final_model.lambda_}, gamma={final_model.gamma}, "
+              f"RMSE={out[-1]['rmse']:.4g}, MAE={out[-1]['mae']:.4g}, "
+              f"max |linear KRR-ridge|={diff:.3g}")
+    return out
 
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dataset", choices=DATASETS, default="housing")
+    args = parser.parse_args()
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    rows = []
-
-    for dataset_name, config in DATASETS.items():
-        data_path = DATA_DIR / config["file"]
-        if not data_path.is_file():
-            print(f"Skipping {dataset_name}: {data_path} not found")
-            continue
-        row_count = pd.read_csv(data_path).shape[0]
-        sample_sizes = [
-            size
-            for size in (500, 1000, 2000, 5000)
-            if size <= row_count
-        ]
-        print(f"Running {dataset_name}...")
-        rows.extend(run_dataset(dataset_name, sample_sizes))
-
-    if not rows:
-        raise RuntimeError("No datasets were available to run")
-
-    frame = pd.DataFrame(rows)
-    frame.to_csv(RESULTS_DIR / "model_results.csv", index=False)
-    plot_runtime(rows)
-    print(frame.to_string(index=False))
+    rows = run_dataset(args.dataset)
+    pd.DataFrame(rows).drop(columns=["test_predictions"]).to_csv(
+        RESULTS_DIR / f"{args.dataset}_analysis.csv", index=False)
+    print(f"Source: {DATASETS[args.dataset]['source']}")
+    print(f"Usable rows: {rows[0]['usable_rows']}; price units: {DATASETS[args.dataset]['price_units']}")
 
 
 if __name__ == "__main__":

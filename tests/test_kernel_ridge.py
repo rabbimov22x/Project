@@ -1,8 +1,14 @@
 import numpy as np
 from scipy.linalg import norm
+from pathlib import Path
+import sys
 from sklearn.kernel_ridge import KernelRidge
+from sklearn.linear_model import Ridge
 
-from src.kernel_ridge import (
+PROJECT_SRC = Path(__file__).resolve().parent.parent / "src"
+sys.path.insert(0, str(PROJECT_SRC))
+
+from kernel_ridge import (
     KernelRidgeRegressor,
     linear_kernel,
     rbf_kernel,
@@ -67,3 +73,15 @@ def test_fitted_model_satisfies_regularized_system():
     )
 
     assert norm(residual) < 1e-10
+
+
+def test_linear_krr_matches_ridge_with_n_lambda_penalty():
+    X = np.array([[1., 0., 2.], [0., 1., 1.], [1., 1., 0.], [0., 0., 3.]])
+    X = X - X.mean(axis=0)  # includes a centered one-hot-like column
+    y = np.array([100., 125., 160., 140.])
+    y_mean = y.mean()
+    lam = 0.03
+    krr = KernelRidgeRegressor(lambda_=lam, kernel="linear").fit(X, y)
+    ridge = Ridge(alpha=len(X) * lam, fit_intercept=False)
+    ridge.fit(X, y - y_mean)
+    assert np.allclose(krr.predict(X), ridge.predict(X) + y_mean, atol=1e-9)
